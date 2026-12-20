@@ -1,0 +1,1282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Letter Portrait Studio — Turn Any Photo Into Words</title>
+  <style>
+    :root {
+      --bg: #030305;
+      --panel: rgba(14, 14, 21, 0.88);
+      --panel-border: rgba(255, 255, 255, 0.12);
+      --text: #f5f5f7;
+      --muted: rgba(255, 255, 255, 0.52);
+      --accent: #ff4d6d;
+      --accent-soft: rgba(255, 77, 109, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    /* Full-bleed Stage */
+    #stage {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      cursor: crosshair;
+      touch-action: none;
+      background: radial-gradient(circle at 50% 45%, #0d0d14 0%, #020204 100%);
+    }
+
+    canvas#portraitCanvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+      touch-action: none;
+      display: block;
+    }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed;
+      top: 16px;
+      left: 18px;
+      right: 18px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 25;
+      gap: 12px;
+    }
+
+    .hud-brand {
+      pointer-events: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    .hud-brand .title {
+      color: rgba(255, 255, 255, 0.9);
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.14em;
+    }
+
+    .hud-actions {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .hud-btn {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid var(--panel-border);
+      color: rgba(255, 255, 255, 0.86);
+      padding: 7px 12px;
+      border-radius: 9px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      transition: all 0.18s ease;
+    }
+
+    .hud-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+      color: #fff;
+    }
+
+    .hud-btn.primary {
+      background: linear-gradient(135deg, #ff4d6d, #e63956);
+      border-color: transparent;
+      color: #fff;
+      font-weight: 600;
+      box-shadow: 0 4px 16px rgba(255, 77, 109, 0.35);
+    }
+
+    .zoom-readout {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--muted);
+      min-width: 40px;
+      text-align: right;
+    }
+
+    /* Floating Glassmorphic Studio Drawer */
+    .studio-panel {
+      position: fixed;
+      top: 68px;
+      left: 18px;
+      width: 310px;
+      max-height: calc(100vh - 140px);
+      overflow-y: auto;
+      background: var(--panel);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 16px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+
+    .studio-panel.collapsed {
+      transform: translateX(-340px);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .field-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .field-label span.val {
+      color: #fff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .drop-zone {
+      border: 1.5px dashed rgba(255, 255, 255, 0.22);
+      border-radius: 12px;
+      padding: 14px 12px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .drop-zone p {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .drop-zone strong {
+      color: #fff;
+    }
+
+    .pill-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .pill-group.two {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .pill {
+      padding: 7px 6px;
+      border-radius: 8px;
+      border: 1px solid var(--panel-border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+
+    .pill:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    .pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    textarea, input[type="number"] {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.38);
+      border: 1px solid var(--panel-border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      color: #fff;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    textarea:focus, input[type="number"]:focus {
+      border-color: var(--accent);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 62px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .count-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .count-row input[type="range"] {
+      flex: 1;
+    }
+
+    .count-row input[type="number"] {
+      width: 82px;
+      padding: 6px 8px;
+      font-size: 12px;
+      text-align: right;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* Poetic Bottom Caption */
+    .hud-bottom {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      background: rgba(8, 8, 13, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+      padding: 9px 18px;
+      border-radius: 999px;
+      white-space: nowrap;
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 12.5px;
+      max-width: calc(100vw - 28px);
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    .hud-bottom .heart {
+      color: var(--accent);
+    }
+
+    .hud-bottom .sub-hint {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.45);
+      margin-left: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* Premium Translation / Phrase Card */
+    #langTooltip {
+      position: fixed;
+      z-index: 50;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(6px) scale(0.97);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+      background: linear-gradient(165deg, rgba(22, 22, 32, 0.94), rgba(10, 10, 15, 0.96));
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      border-radius: 14px;
+      padding: 13px 16px;
+      min-width: 200px;
+      max-width: 290px;
+    }
+
+    #langTooltip.visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .tt-header {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 6px;
+    }
+
+    .tt-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(255, 77, 109, 0.85);
+      flex-shrink: 0;
+    }
+
+    .tt-lang {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+      color: rgba(255, 165, 182, 0.95);
+    }
+
+    .tt-phrase {
+      font-size: 19px;
+      font-weight: 700;
+      color: #ffffff;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    .tt-divider {
+      height: 1px;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), transparent);
+      margin: 8px 0 6px;
+    }
+
+    .tt-roman {
+      font-size: 11.5px;
+      color: rgba(255, 255, 255, 0.56);
+    }
+
+    @media (max-width: 640px) {
+      .hud-top {
+        top: 12px;
+        left: 12px;
+        right: 12px;
+      }
+      .zoom-readout {
+        display: none;
+      }
+      .hud-btn {
+        padding: 6px 10px;
+        font-size: 10.5px;
+      }
+      .studio-panel {
+        top: auto;
+        bottom: 14px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+        max-height: 62vh;
+      }
+      .studio-panel.collapsed {
+        transform: translateY(110%);
+      }
+      .hud-bottom {
+        bottom: 12px;
+        white-space: normal;
+        border-radius: 14px;
+        padding: 8px 14px;
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+      .hud-bottom .sub-hint {
+        display: block;
+        margin-left: 0;
+        margin-top: 2px;
+        font-size: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="portraitCanvas"></canvas>
+  </div>
+
+  <div class="hud-top">
+    <div class="hud-brand">
+      <div class="title">LETTER_PORTRAIT_STUDIO</div>
+      <div id="metaStats">words 7,777 · ready</div>
+    </div>
+    <div class="hud-actions">
+      <span class="zoom-readout" id="zoomReadout">1.0×</span>
+      <button class="hud-btn" id="togglePanelBtn">⚙ Customize</button>
+      <button class="hud-btn" id="replayBtn">↺ Intro</button>
+      <button class="hud-btn primary" id="downloadBtn">⬇ Save PNG</button>
+    </div>
+  </div>
+
+  <aside class="studio-panel" id="studioPanel">
+    <div class="field">
+      <span class="field-label">1. Your Picture</span>
+      <input type="file" id="fileInput" accept="image/*" hidden />
+      <div class="drop-zone" id="dropZone">
+        <p><strong>Upload or drop any photo</strong><br />JPG, PNG, or WebP</p>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">2. Text Mode</span>
+      <div class="pill-group">
+        <button class="pill active" data-mode="love">I Love You</button>
+        <button class="pill" data-mode="birthday">Birthday</button>
+        <button class="pill" data-mode="custom">Custom</button>
+      </div>
+    </div>
+
+    <div class="field" id="customTextField" style="display:none;">
+      <span class="field-label">Custom Text (or lines)</span>
+      <textarea id="customTextInput" placeholder="Enter any phrase, name, or multiple lines...">You are my favorite chapter</textarea>
+    </div>
+
+    <div class="field">
+      <div class="field-label">
+        <span>3. How Many Times</span>
+        <span class="val" id="targetValLabel">7,777</span>
+      </div>
+      <div class="count-row">
+        <input type="range" id="countSlider" min="500" max="20000" step="100" value="7777" />
+        <input type="number" id="countInput" min="200" max="25000" value="7777" />
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label">4. Style</span>
+      <div class="pill-group two">
+        <button class="pill active" data-color="bw">Black &amp; White</button>
+        <button class="pill" data-color="color">Original Color</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">
+        <span>Contrast / Brightness</span>
+        <span class="val" id="contrastVal">1.25×</span>
+      </div>
+      <input type="range" id="contrastSlider" min="0.7" max="2.0" step="0.05" value="1.25" />
+    </div>
+
+    <button class="hud-btn primary" id="hidePanelBtn" style="width:100%;padding:9px;">Done — View Fullscreen</button>
+  </aside>
+
+  <div class="hud-bottom" id="bottomHud">
+    <span id="captionText">Written <strong>7,777</strong> times... till the letters became the picture <span class="heart">♥</span></span>
+    <span class="sub-hint" id="subHint">Hover to inspect • Scroll to zoom • Drag to pan</span>
+  </div>
+
+  <div id="langTooltip">
+    <div class="tt-header">
+      <span class="tt-dot"></span>
+      <span class="tt-lang" id="ttLang">ENGLISH</span>
+    </div>
+    <div class="tt-phrase" id="ttPhrase">I love you</div>
+    <div class="tt-divider"></div>
+    <div class="tt-roman" id="ttRoman">Original script</div>
+  </div>
+
+  <script>
+    const LOVE_PHRASES = [
+      { lang: "English", native: "English", phrase: "I love you", roman: "I love you" },
+      { lang: "Spanish", native: "Español", phrase: "Te amo", roman: "Teh ah-moh" },
+      { lang: "French", native: "Français", phrase: "Je t'aime", roman: "Zhuh tem" },
+      { lang: "Italian", native: "Italiano", phrase: "Ti amo", roman: "Tee ah-moh" },
+      { lang: "German", native: "Deutsch", phrase: "Ich liebe dich", roman: "Ikh lee-buh dikh" },
+      { lang: "Portuguese", native: "Português", phrase: "Eu te amo", roman: "Eh-oo chee ah-moh" },
+      { lang: "Japanese", native: "日本語", phrase: "愛してる", roman: "Aishiteru" },
+      { lang: "Korean", native: "한국어", phrase: "사랑해", roman: "Saranghae" },
+      { lang: "Mandarin", native: "中文", phrase: "我爱你", roman: "Wǒ ài nǐ" },
+      { lang: "Hindi", native: "हिन्दी", phrase: "मैं तुमसे प्यार करता हूँ", roman: "Main tumse pyaar karta hoon" },
+      { lang: "Bengali", native: "বাংলা", phrase: "আমি তোমায় ভালোবাসি", roman: "Ami tomay bhalobashi" },
+      { lang: "Tamil", native: "தமிழ்", phrase: "நான் உன்னை காதலிக்கிறேன்", roman: "Naan unnai kaadhalikkiren" },
+      { lang: "Telugu", native: "తెలుగు", phrase: "నేను నిన్ను ప్రేమిస్తున్నాను", roman: "Nenu ninnu premistunnanu" },
+      { lang: "Marathi", native: "मराठी", phrase: "मी तुझ्यावर प्रेम करतो", roman: "Mi tujhyavar prem karto" },
+      { lang: "Arabic", native: "العربية", phrase: "أحبك", roman: "Uhibbuka" },
+      { lang: "Persian", native: "فارسی", phrase: "دوستت دارم", roman: "Dooset daram" },
+      { lang: "Russian", native: "Русский", phrase: "Я тебя люблю", roman: "Ya tebya lyublyu" },
+      { lang: "Greek", native: "Ελληνικά", phrase: "Σ' αγαπώ", roman: "S'agapó" },
+      { lang: "Turkish", native: "Türkçe", phrase: "Seni seviyorum", roman: "Seh-nee seh-vee-yo-room" },
+      { lang: "Dutch", native: "Nederlands", phrase: "Ik hou van jou", roman: "Ik how van yow" },
+      { lang: "Polish", native: "Polski", phrase: "Kocham cię", roman: "Ko-ham cheh" },
+      { lang: "Swedish", native: "Svenska", phrase: "Jag älskar dig", roman: "Yah el-skar day" },
+      { lang: "Norwegian", native: "Norsk", phrase: "Jeg elsker deg", roman: "Yay el-sker day" },
+      { lang: "Finnish", native: "Suomi", phrase: "Minä rakastan sinua", roman: "Mee-na ra-kas-tan see-noo-a" },
+      { lang: "Czech", native: "Čeština", phrase: "Miluji tě", roman: "Mee-loo-yee tyeh" },
+      { lang: "Hungarian", native: "Magyar", phrase: "Szeretlek", roman: "Seh-ret-lek" },
+      { lang: "Romanian", native: "Română", phrase: "Te iubesc", roman: "Teh yoo-besk" },
+      { lang: "Hebrew", native: "עברית", phrase: "אני אוהב אותך", roman: "Ani ohev otach" },
+      { lang: "Thai", native: "ไทย", phrase: "ฉันรักคุณ", roman: "Chan rak khun" },
+      { lang: "Vietnamese", native: "Tiếng Việt", phrase: "Anh yêu em", roman: "Ahn yew em" },
+      { lang: "Indonesian", native: "Indonesia", phrase: "Aku cinta kamu", roman: "Ah-koo chin-tah kah-moo" },
+      { lang: "Tagalog", native: "Filipino", phrase: "Mahal kita", roman: "Ma-hal kee-ta" },
+      { lang: "Swahili", native: "Kiswahili", phrase: "Nakupenda", roman: "Nah-koo-pen-dah" },
+      { lang: "Hawaiian", native: "Hawaiʻi", phrase: "Aloha wau iā ʻoe", roman: "Ah-lo-ha vau ee-ah oy" },
+      { lang: "Latin", native: "Latina", phrase: "Te amo", roman: "Teh ah-moh" }
+    ];
+
+    const BIRTHDAY_PHRASES = [
+      { lang: "English", native: "English", phrase: "Happy Birthday", roman: "Happy Birthday" },
+      { lang: "Spanish", native: "Español", phrase: "Feliz cumpleaños", roman: "Feh-lees koom-pleh-ah-nyos" },
+      { lang: "French", native: "Français", phrase: "Joyeux anniversaire", roman: "Zhwah-yuh ah-nee-vair-sair" },
+      { lang: "Italian", native: "Italiano", phrase: "Buon compleanno", roman: "Bwon kom-pleh-ah-no" },
+      { lang: "German", native: "Deutsch", phrase: "Alles Gute zum Geburtstag", roman: "Ah-les goo-tuh tsoom guh-boorts-tahk" },
+      { lang: "Portuguese", native: "Português", phrase: "Feliz aniversário", roman: "Feh-lees ah-nee-ver-sah-ryoo" },
+      { lang: "Japanese", native: "日本語", phrase: "お誕生日おめでとう", roman: "O-tan-jō-bi o-me-de-tō" },
+      { lang: "Korean", native: "한국어", phrase: "생일 축하해요", roman: "Saeng-il chuk-ha-hae-yo" },
+      { lang: "Mandarin", native: "中文", phrase: "生日快乐", roman: "Shēngrì kuàilè" },
+      { lang: "Hindi", native: "हिन्दी", phrase: "जन्मदिन मुबारक", roman: "Janmadin mubarak" },
+      { lang: "Bengali", native: "বাংলা", phrase: "শুভ জন্মদিন", roman: "Shubho jonmodin" },
+      { lang: "Tamil", native: "தமிழ்", phrase: "பிறந்தநாள் வாழ்த்துக்கள்", roman: "Pirandhanaal vaazhthukkal" },
+      { lang: "Arabic", native: "العربية", phrase: "عيد ميلاد سعيد", roman: "Eid milad saeed" },
+      { lang: "Russian", native: "Русский", phrase: "С днём рождения", roman: "S dnyom rozhdeniya" },
+      { lang: "Greek", native: "Ελληνικά", phrase: "Χρόνια πολλά", roman: "Hronia polla" },
+      { lang: "Turkish", native: "Türkçe", phrase: "Doğum günün kutlu olsun", roman: "Do-oom goo-noon koot-loo ol-soon" },
+      { lang: "Dutch", native: "Nederlands", phrase: "Gefeliciteerd", roman: "Kheh-feh-lee-see-teert" },
+      { lang: "Swedish", native: "Svenska", phrase: "Grattis på födelsedagen", roman: "Grah-tis po fuh-del-seh-dah-gen" },
+      { lang: "Hebrew", native: "עברית", phrase: "יום הולדת שמח", roman: "Yom huledet sameach" },
+      { lang: "Thai", native: "ไทย", phrase: "สุขสันต์วันเกิด", roman: "Suk-san wan-koet" },
+      { lang: "Indonesian", native: "Indonesia", phrase: "Selamat ulang tahun", roman: "Seh-lah-mat oo-lang tah-hoon" },
+      { lang: "Swahili", native: "Kiswahili", phrase: "Heri ya siku ya kuzaliwa", roman: "Heh-ree ya see-koo ya koo-za-lee-wa" },
+      { lang: "Hawaiian", native: "Hawaiʻi", phrase: "Hauʻoli lā hānau", roman: "Hau-oh-lee lah hah-nau" },
+      { lang: "Latin", native: "Latina", phrase: "Felix dies natalis", roman: "Feh-leeks dee-es na-tah-lis" }
+    ];
+
+    // Elements
+    const stage = document.getElementById("stage");
+    const canvas = document.getElementById("portraitCanvas");
+    const ctx = canvas.getContext("2d");
+    const studioPanel = document.getElementById("studioPanel");
+    const togglePanelBtn = document.getElementById("togglePanelBtn");
+    const hidePanelBtn = document.getElementById("hidePanelBtn");
+    const fileInput = document.getElementById("fileInput");
+    const dropZone = document.getElementById("dropZone");
+    const customTextField = document.getElementById("customTextField");
+    const customTextInput = document.getElementById("customTextInput");
+    const countSlider = document.getElementById("countSlider");
+    const countInput = document.getElementById("countInput");
+    const targetValLabel = document.getElementById("targetValLabel");
+    const contrastSlider = document.getElementById("contrastSlider");
+    const contrastVal = document.getElementById("contrastVal");
+    const metaStats = document.getElementById("metaStats");
+    const captionText = document.getElementById("captionText");
+    const zoomReadout = document.getElementById("zoomReadout");
+    const tooltip = document.getElementById("langTooltip");
+    const ttLang = document.getElementById("ttLang");
+    const ttPhrase = document.getElementById("ttPhrase");
+    const ttRoman = document.getElementById("ttRoman");
+    const subHint = document.getElementById("subHint");
+
+    if ("ontouchstart" in window || navigator.maxTouchPoints > 0) {
+      subHint.textContent = "Tap to inspect • Pinch to zoom • Drag to pan";
+    }
+
+    // State
+    let currentImage = null;
+    let textMode = "love";     // 'love' | 'birthday' | 'custom'
+    let colorMode = "bw";      // 'bw' | 'color'
+    let targetCount = 7777;
+    let contrastBoost = 1.25;
+
+    let GRID_COLS = 300;
+    let gridRows = 0;
+    const CELL_W = 4.5;
+    const CELL_H = 6.4;
+
+    let cells = [];
+    let phraseGroups = new Map();
+    let hoveredPhraseId = -1;
+
+    const baseCanvas = document.createElement("canvas");
+    const baseCtx = baseCanvas.getContext("2d");
+    let canvasDpr = 2;
+
+    // Smooth Camera
+    let scale = 1, panX = 0, panY = 0;
+    let targetScale = 1, targetPanX = 0, targetPanY = 0;
+    let isDragging = false, dragStartX = 0, dragStartY = 0;
+    let introAnimId = null, cameraLoopId = null;
+
+    function getActivePhraseList() {
+      if (textMode === "love") return LOVE_PHRASES;
+      if (textMode === "birthday") return BIRTHDAY_PHRASES;
+      const raw = customTextInput.value.trim() || "I love you";
+      const lines = raw.split(/\n+/).map(s => s.trim()).filter(Boolean);
+      return lines.map((line, i) => ({
+        lang: "Custom Text",
+        native: lines.length > 1 ? `Line ${i + 1}` : "Your Words",
+        phrase: line,
+        roman: "Custom message"
+      }));
+    }
+
+    // Built-in procedural default portrait (glowing silhouette/moonlight) so it looks great out of the box
+    function createDefaultImage() {
+      const w = 600, h = 760;
+      const off = document.createElement("canvas");
+      off.width = w;
+      off.height = h;
+      const c = off.getContext("2d");
+
+      c.fillStyle = "#030305";
+      c.fillRect(0, 0, w, h);
+
+      // Glowing heart & light aura
+      const glow = c.createRadialGradient(w / 2, h * 0.44, 20, w / 2, h * 0.44, 280);
+      glow.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+      glow.addColorStop(0.35, "rgba(255, 110, 140, 0.65)");
+      glow.addColorStop(0.75, "rgba(90, 20, 45, 0.25)");
+      glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+      c.fillStyle = glow;
+      c.fillRect(0, 0, w, h);
+
+      c.save();
+      c.translate(w / 2, h * 0.46);
+      const heartGrad = c.createLinearGradient(-150, -150, 150, 150);
+      heartGrad.addColorStop(0, "#ffffff");
+      heartGrad.addColorStop(0.55, "#ff758f");
+      heartGrad.addColorStop(1, "#ff2a6d");
+      c.fillStyle = heartGrad;
+      c.beginPath();
+      for (let t = 0; t <= Math.PI * 2; t += 0.02) {
+        const x = 16 * Math.pow(Math.sin(t), 3) * 11.5;
+        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * 11.5;
+        if (t === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.closePath();
+      c.fill();
+      c.restore();
+
+      const img = new Image();
+      img.src = off.toDataURL("image/png");
+      return img;
+    }
+
+    function countPhrasesForCols(sourceImg, phrases, cols) {
+      const iw = sourceImg.naturalWidth || sourceImg.width;
+      const ih = sourceImg.naturalHeight || sourceImg.height;
+      const charAspect = CELL_W / CELL_H;
+      const rows = Math.max(16, Math.round((cols * ih * charAspect) / iw));
+
+      const off = document.createElement("canvas");
+      off.width = cols;
+      off.height = rows;
+      const octx = off.getContext("2d", { willReadFrequently: true });
+      octx.drawImage(sourceImg, 0, 0, cols, rows);
+      const data = octx.getImageData(0, 0, cols, rows).data;
+
+      let count = 0;
+      for (let r = 0; r < rows; r++) {
+        let c = 0;
+        let langIdx = (r * 5) % phrases.length;
+        while (c < cols) {
+          const idx = (r * cols + c) * 4;
+          const alpha = data[idx + 3] / 255;
+          const lum = (0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]) / 255;
+          if (alpha < 0.08 || lum * alpha < 0.03) {
+            c++;
+            continue;
+          }
+          const text = phrases[langIdx % phrases.length].phrase + " ";
+          count++;
+          c += text.length;
+          langIdx++;
+        }
+      }
+      return { count, rows, data };
+    }
+
+    function buildPortrait(playIntro = false) {
+      if (!currentImage) return;
+      const phrases = getActivePhraseList();
+
+      let low = 80;
+      let high = 520;
+      let bestCols = 260;
+      let bestDiff = Infinity;
+      let bestResult = null;
+
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const res = countPhrasesForCols(currentImage, phrases, mid);
+        const diff = Math.abs(res.count - targetCount);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestCols = mid;
+          bestResult = res;
+        }
+        if (res.count < targetCount) low = mid + 1;
+        else if (res.count > targetCount) high = mid - 1;
+        else break;
+      }
+
+      GRID_COLS = bestCols;
+      gridRows = bestResult.rows;
+      const data = bestResult.data;
+
+      canvasDpr = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
+      const logicalW = GRID_COLS * CELL_W;
+      const logicalH = gridRows * CELL_H;
+      canvas.width = logicalW * canvasDpr;
+      canvas.height = logicalH * canvasDpr;
+      canvas.style.width = `${logicalW}px`;
+      canvas.style.height = `${logicalH}px`;
+      ctx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
+
+      baseCanvas.width = canvas.width;
+      baseCanvas.height = canvas.height;
+      baseCtx.setTransform(canvasDpr, 0, 0, canvasDpr, 0, 0);
+
+      cells = new Array(GRID_COLS * gridRows);
+      phraseGroups = new Map();
+      let phraseCounter = 0;
+
+      for (let r = 0; r < gridRows; r++) {
+        let c = 0;
+        let langIdx = (r * 5) % phrases.length;
+
+        while (c < GRID_COLS) {
+          const baseIdx = (r * GRID_COLS + c) * 4;
+          const bAlpha = data[baseIdx + 3] / 255;
+          const bLum = (0.299 * data[baseIdx] + 0.587 * data[baseIdx + 1] + 0.114 * data[baseIdx + 2]) / 255;
+          if (bAlpha < 0.08 || bLum * bAlpha < 0.03) {
+            c++;
+            continue;
+          }
+
+          const phraseObj = phrases[langIdx % phrases.length];
+          const text = phraseObj.phrase + " ";
+          const pId = phraseCounter++;
+          const group = [];
+
+          for (let i = 0; i < text.length && c < GRID_COLS; i++, c++) {
+            const idx = (r * GRID_COLS + c) * 4;
+            const alpha = data[idx + 3] / 255;
+            if (alpha < 0.08) continue;
+
+            const red = data[idx];
+            const green = data[idx + 1];
+            const blue = data[idx + 2];
+
+            let lum = (0.299 * red + 0.587 * green + 0.114 * blue) / 255;
+            lum = Math.min(1, Math.max(0.05, (lum - 0.5) * contrastBoost + 0.5)) * alpha;
+
+            const cellIdx = r * GRID_COLS + c;
+            cells[cellIdx] = {
+              char: text[i],
+              lum,
+              r: Math.min(255, Math.round(red * contrastBoost)),
+              g: Math.min(255, Math.round(green * contrastBoost)),
+              b: Math.min(255, Math.round(blue * contrastBoost)),
+              phraseObj,
+              phraseId: pId,
+              col: c,
+              row: r
+            };
+            group.push(cellIdx);
+          }
+          if (group.length) phraseGroups.set(pId, group);
+          langIdx++;
+        }
+      }
+
+      const displayTarget = targetCount.toLocaleString();
+      metaStats.textContent = `target ${displayTarget} · rendered ${phraseCounter.toLocaleString()} · ${phrases.length} ${phrases.length === 1 ? "phrase" : "langs"}`;
+      const lead = textMode === "love" ? '"I love you"' : textMode === "birthday" ? '"Happy Birthday"' : "Your words";
+      captionText.innerHTML = `${lead} written <strong>${displayTarget}</strong> times... till the letters became the picture <span class="heart">♥</span>`;
+
+      renderBaseCanvas();
+      renderCanvas();
+
+      if (playIntro) playIntroZoom();
+      else resetViewImmediate();
+    }
+
+    function renderBaseCanvas() {
+      if (!cells.length) return;
+      const logicalW = GRID_COLS * CELL_W;
+      const logicalH = gridRows * CELL_H;
+
+      baseCtx.fillStyle = "#030305";
+      baseCtx.fillRect(0, 0, logicalW, logicalH);
+
+      baseCtx.textAlign = "center";
+      baseCtx.textBaseline = "middle";
+      baseCtx.font = `600 ${Math.round(CELL_H * 0.88)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+      for (let r = 0; r < gridRows; r++) {
+        const y = r * CELL_H + CELL_H / 2;
+        for (let c = 0; c < GRID_COLS; c++) {
+          const cell = cells[r * GRID_COLS + c];
+          if (!cell || cell.char === " ") continue;
+
+          const x = c * CELL_W + CELL_W / 2;
+          if (colorMode === "color") {
+            baseCtx.fillStyle = `rgb(${cell.r}, ${cell.g}, ${cell.b})`;
+          } else {
+            const v = Math.round(cell.lum * 255);
+            baseCtx.fillStyle = `rgb(${v}, ${v}, ${v})`;
+          }
+          baseCtx.fillText(cell.char, x, y);
+        }
+      }
+    }
+
+    function renderCanvas() {
+      if (!cells.length) return;
+
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(baseCanvas, 0, 0);
+      ctx.restore();
+
+      if (hoveredPhraseId !== -1) {
+        const group = phraseGroups.get(hoveredPhraseId);
+        if (group && group.length) {
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.font = `700 ${Math.round(CELL_H * 0.92)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+          for (let i = 0; i < group.length; i++) {
+            const cell = cells[group[i]];
+            if (!cell) continue;
+            ctx.fillStyle = "rgba(255, 77, 109, 0.34)";
+            ctx.fillRect(cell.col * CELL_W, cell.row * CELL_H, CELL_W, CELL_H);
+            if (cell.char !== " ") {
+              ctx.fillStyle = "#ff9ebb";
+              ctx.fillText(cell.char, cell.col * CELL_W + CELL_W / 2, cell.row * CELL_H + CELL_H / 2);
+            }
+          }
+        }
+      }
+    }
+
+    function getFitTransform() {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const logicalW = GRID_COLS * CELL_W;
+      const logicalH = gridRows * CELL_H;
+      const padX = vw < 640 ? 20 : 48;
+      const padY = vw < 640 ? 120 : 110;
+      const fitScale = Math.min((vw - padX) / logicalW, (vh - padY) / logicalH);
+      return {
+        scale: fitScale,
+        panX: (vw - logicalW * fitScale) / 2,
+        panY: (vh - logicalH * fitScale) / 2 - 8
+      };
+    }
+
+    function applyTransform() {
+      canvas.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
+      const fit = getFitTransform().scale || 1;
+      zoomReadout.textContent = `${(scale / fit).toFixed(1)}×`;
+    }
+
+    function resetViewImmediate() {
+      cancelIntro();
+      stopCameraLoop();
+      const fit = getFitTransform();
+      scale = targetScale = fit.scale;
+      panX = targetPanX = fit.panX;
+      panY = targetPanY = fit.panY;
+      applyTransform();
+    }
+
+    function stopCameraLoop() {
+      if (cameraLoopId) {
+        cancelAnimationFrame(cameraLoopId);
+        cameraLoopId = null;
+      }
+    }
+
+    function startCameraLoop() {
+      if (cameraLoopId) return;
+      let lastTime = performance.now();
+
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        const alpha = 1 - Math.exp(-16 * dt);
+        scale += (targetScale - scale) * alpha;
+        panX += (targetPanX - panX) * alpha;
+        panY += (targetPanY - panY) * alpha;
+
+        applyTransform();
+
+        if (
+          Math.abs(targetScale - scale) < 0.0002 &&
+          Math.abs(targetPanX - panX) < 0.15 &&
+          Math.abs(targetPanY - panY) < 0.15
+        ) {
+          scale = targetScale;
+          panX = targetPanX;
+          panY = targetPanY;
+          applyTransform();
+          cameraLoopId = null;
+        } else {
+          cameraLoopId = requestAnimationFrame(tick);
+        }
+      }
+      cameraLoopId = requestAnimationFrame(tick);
+    }
+
+    function cancelIntro() {
+      if (introAnimId) {
+        cancelAnimationFrame(introAnimId);
+        introAnimId = null;
+      }
+    }
+
+    function playIntroZoom() {
+      cancelIntro();
+      stopCameraLoop();
+
+      const fit = getFitTransform();
+      const logicalW = GRID_COLS * CELL_W;
+      const logicalH = gridRows * CELL_H;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      const startScale = fit.scale * 8.5;
+      const startFocusX = logicalW * 0.5;
+      const startFocusY = logicalH * 0.42;
+      const endFocusX = (vw / 2 - fit.panX) / fit.scale;
+      const endFocusY = (vh / 2 - fit.panY) / fit.scale;
+
+      const duration = 5000;
+      const startTime = performance.now();
+
+      function step(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const ease = t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+
+        scale = startScale * Math.pow(fit.scale / startScale, ease);
+        const fx = startFocusX + (endFocusX - startFocusX) * ease;
+        const fy = startFocusY + (endFocusY - startFocusY) * ease;
+
+        panX = vw / 2 - fx * scale;
+        panY = vh / 2 - fy * scale;
+
+        targetScale = scale;
+        targetPanX = panX;
+        targetPanY = panY;
+        applyTransform();
+
+        if (t < 1) introAnimId = requestAnimationFrame(step);
+        else introAnimId = null;
+      }
+      introAnimId = requestAnimationFrame(step);
+    }
+
+    function inspectAtPoint(clientX, clientY, isTouch = false) {
+      const rect = canvas.getBoundingClientRect();
+      const relX = (clientX - rect.left) / scale;
+      const relY = (clientY - rect.top) / scale;
+
+      const col = Math.floor(relX / CELL_W);
+      const row = Math.floor(relY / CELL_H);
+
+      if (col < 0 || col >= GRID_COLS || row < 0 || row >= gridRows) {
+        hideTooltip();
+        return;
+      }
+
+      const cell = cells[row * GRID_COLS + col];
+      if (!cell) {
+        hideTooltip();
+        return;
+      }
+
+      if (hoveredPhraseId !== cell.phraseId) {
+        hoveredPhraseId = cell.phraseId;
+        renderCanvas();
+      }
+
+      const p = cell.phraseObj;
+      ttLang.textContent = `${p.lang} · ${p.native}`;
+      ttPhrase.textContent = p.phrase;
+      ttRoman.textContent = p.roman !== p.phrase ? `Pronounced: "${p.roman}"` : "Original script";
+
+      const ttW = 240;
+      const ttH = 110;
+      let tx = isTouch ? clientX - ttW / 2 : clientX + 18;
+      let ty = isTouch ? clientY - ttH - 22 : clientY + 18;
+
+      if (tx + ttW > window.innerWidth - 12) tx = isTouch ? window.innerWidth - ttW - 12 : clientX - ttW - 14;
+      if (ty + ttH > window.innerHeight - 12) ty = clientY - ttH - 18;
+      if (ty < 12) ty = clientY + 24;
+
+      tooltip.style.left = `${Math.max(12, tx)}px`;
+      tooltip.style.top = `${Math.max(12, ty)}px`;
+      tooltip.classList.add("visible");
+    }
+
+    function hideTooltip() {
+      tooltip.classList.remove("visible");
+      if (hoveredPhraseId !== -1) {
+        hoveredPhraseId = -1;
+        renderCanvas();
+      }
+    }
+
+    // Mouse & Touch Interactions
+    canvas.addEventListener("mousemove", (e) => {
+      if (isDragging || introAnimId) return;
+      inspectAtPoint(e.clientX, e.clientY, false);
+    });
+    canvas.addEventListener("mouseleave", hideTooltip);
+
+    stage.addEventListener("mousedown", (e) => {
+      if (e.target.closest(".studio-panel") || e.target.closest(".hud-top")) return;
+      cancelIntro();
+      isDragging = true;
+      dragStartX = e.clientX - targetPanX;
+      dragStartY = e.clientY - targetPanY;
+      stage.style.cursor = "grabbing";
+      hideTooltip();
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!isDragging) return;
+      targetPanX = e.clientX - dragStartX;
+      targetPanY = e.clientY - dragStartY;
+      startCameraLoop();
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!isDragging) return;
+      isDragging = false;
+      stage.style.cursor = "crosshair";
+    });
+
+    let touchMode = null, touchStartX = 0, touchStartY = 0, touchMoved = false;
+    let pinchStartDist = 0, pinchStartScale = 1, pinchMidX = 0, pinchMidY = 0;
+
+    stage.addEventListener("touchstart", (e) => {
+      cancelIntro();
+      if (e.touches.length === 1) {
+        touchMode = "pan";
+        touchMoved = false;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        dragStartX = touchStartX - targetPanX;
+        dragStartY = touchStartY - targetPanY;
+      } else if (e.touches.length === 2) {
+        touchMode = "pinch";
+        touchMoved = true;
+        hideTooltip();
+        pinchStartDist = Math.hypot(
+          e.touches[1].clientX - e.touches[0].clientX,
+          e.touches[1].clientY - e.touches[0].clientY
+        );
+        pinchStartScale = targetScale;
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      }
+    }, { passive: true });
+
+    stage.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      if (touchMode === "pan" && e.touches.length === 1) {
+        const cx = e.touches[0].clientX;
+        const cy = e.touches[0].clientY;
+        if (Math.hypot(cx - touchStartX, cy - touchStartY) > 6) {
+          touchMoved = true;
+          hideTooltip();
+        }
+        if (touchMoved) {
+          targetPanX = cx - dragStartX;
+          targetPanY = cy - dragStartY;
+          startCameraLoop();
+        }
+      } else if (touchMode === "pinch" && e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[1].clientX - e.touches[0].clientX,
+          e.touches[1].clientY - e.touches[0].clientY
+        );
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const fit = getFitTransform().scale;
+
+        const nextScale = Math.min(fit * 16, Math.max(fit * 0.4, pinchStartScale * (dist / pinchStartDist)));
+        const ratio = nextScale / targetScale;
+
+        targetPanX = midX - (midX - targetPanX) * ratio + (midX - pinchMidX);
+        targetPanY = midY - (midY - targetPanY) * ratio + (midY - pinchMidY);
+        targetScale = nextScale;
+        pinchMidX = midX;
+        pinchMidY = midY;
+        startCameraLoop();
+      }
+    }, { passive: false });
+
+    stage.addEventListener("touchend", (e) => {
+      if (touchMode === "pan" && !touchMoved && e.changedTouches.length === 1) {
+        inspectAtPoint(e.changedTouches[0].clientX, e.changedTouches[0].clientY, true);
+      }
+      if (e.touches.length === 0) touchMode = null;
+    });
+
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      cancelIntro();
+      const fit = getFitTransform().scale;
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      if (e.deltaMode === 2) dy *= 120;
+
+      const factor = Math.exp(-dy * (e.ctrlKey ? 0.009 : 0.0024));
+      const nextScale = Math.min(fit * 16, Math.max(fit * 0.4, targetScale * factor));
+      const ratio = nextScale / targetScale;
+
+      targetPanX = e.clientX - (e.clientX - targetPanX) * ratio;
+      targetPanY = e.clientY - (e.clientY - targetPanY) * ratio;
+      targetScale = nextScale;
+      startCameraLoop();
+    }, { passive: false });
+
+    // Panel Controls
+    togglePanelBtn.onclick = () => studioPanel.classList.toggle("collapsed");
+    hidePanelBtn.onclick = () => studioPanel.classList.add("collapsed");
+    document.getElementById("replayBtn").onclick = playIntroZoom;
+
+    function handleFile(file) {
+      if (!file || !file.type.startsWith("image/")) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          currentImage = img;
+          buildPortrait(true);
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    dropZone.onclick = () => fileInput.click();
+    fileInput.onchange = (e) => handleFile(e.target.files[0]);
+
+    ["dragenter", "dragover"].forEach(evt => {
+      document.body.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropZone.classList.add("dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach(evt => {
+      document.body.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("dragover");
+      });
+    });
+    document.body.addEventListener("drop", (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleFile(file);
+    });
+
+    document.querySelectorAll("[data-mode]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-mode]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        textMode = btn.dataset.mode;
+        customTextField.style.display = textMode === "custom" ? "flex" : "none";
+        buildPortrait(false);
+      };
+    });
+
+    let customTimer = null;
+    customTextInput.oninput = () => {
+      clearTimeout(customTimer);
+      customTimer = setTimeout(() => buildPortrait(false), 220);
+    };
+
+    function updateCount(val) {
+      targetCount = Math.min(25000, Math.max(200, Number(val) || 7777));
+      countSlider.value = Math.min(20000, targetCount);
+      countInput.value = targetCount;
+      targetValLabel.textContent = targetCount.toLocaleString();
+      clearTimeout(customTimer);
+      customTimer = setTimeout(() => buildPortrait(false), 180);
+    }
+
+    countSlider.oninput = (e) => updateCount(e.target.value);
+    countInput.onchange = (e) => updateCount(e.target.value);
+
+    document.querySelectorAll("[data-color]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-color]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        colorMode = btn.dataset.color;
+        renderBaseCanvas();
+        renderCanvas();
+      };
+    });
+
+    contrastSlider.oninput = (e) => {
+      contrastBoost = Number(e.target.value);
+      contrastVal.textContent = `${contrastBoost.toFixed(2)}×`;
+      clearTimeout(customTimer);
+      customTimer = setTimeout(() => buildPortrait(false), 140);
+    };
+
+    document.getElementById("downloadBtn").onclick = () => {
+      const prev = hoveredPhraseId;
+      hoveredPhraseId = -1;
+      renderCanvas();
+      const link = document.createElement("a");
+      link.download = "letter-portrait.png";
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+      hoveredPhraseId = prev;
+      renderCanvas();
+    };
+
+    window.addEventListener("resize", resetViewImmediate);
+
+    // Boot with default glowing heart image
+    const defImg = createDefaultImage();
+    defImg.onload = () => {
+      currentImage = defImg;
+      buildPortrait(true);
+    };
+  </script>
+</body>
+</html>
